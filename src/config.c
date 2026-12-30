@@ -1809,6 +1809,24 @@ void rewriteConfigOOMScoreAdjValuesOption(standardConfig *config, const char *na
     rewriteConfigRewriteLine(state,name,line,force);
 }
 
+/* Rewrite the landlock-read-paths and landlock-write-paths options. */
+void rewriteConfigLandlockPathsOption(standardConfig *config, const char *name, struct rewriteConfigState *state) {
+    int read = !strcasecmp(config->name, "landlock-read-paths");
+    sds *paths = read ? server.landlock_read_paths : server.landlock_write_paths;
+    int count = read ? server.landlock_read_paths_count : server.landlock_write_paths_count;
+
+    if (count == 0) {
+        rewriteConfigMarkAsProcessed(state,name);
+        return;
+    }
+    sds line = sdsnew(name);
+    for (int j = 0; j < count; j++) {
+        line = sdscatlen(line, " ", 1);
+        line = sdscatrepr(line, paths[j], sdslen(paths[j]));
+    }
+    rewriteConfigRewriteLine(state,name,line,1);
+}
+
 /* Rewrite the bind option. */
 void rewriteConfigBindOption(standardConfig *config, const char *name, struct rewriteConfigState *state) {
     UNUSED(config);
@@ -4039,6 +4057,31 @@ static int setConfigBindOption(standardConfig *config, sds* argv, int argc, cons
     return 1;
 }
 
+static void setLandlockPaths(sds **paths, int *count, sds *argv, int argc) {
+    for (int j = 0; j < *count; j++) sdsfree((*paths)[j]);
+    zfree(*paths);
+
+    /* A single empty argument is an empty list. */
+    if (argc == 1 && sdslen(argv[0]) == 0) argc = 0;
+    *paths = argc ? zmalloc(sizeof(sds)*argc) : NULL;
+    for (int j = 0; j < argc; j++) (*paths)[j] = sdsdup(argv[j]);
+    *count = argc;
+}
+
+static int setConfigLandlockPathsOption(standardConfig *config, sds *argv, int argc, const char **err) {
+    for (int j = 0; j < argc; j++) {
+        if (argv[j][0] != '/' && !(argc == 1 && argv[j][0] == '\0')) {
+            *err = "The paths must be absolute";
+            return 0;
+        }
+    }
+    if (!strcasecmp(config->name, "landlock-read-paths"))
+        setLandlockPaths(&server.landlock_read_paths, &server.landlock_read_paths_count, argv, argc);
+    else
+        setLandlockPaths(&server.landlock_write_paths, &server.landlock_write_paths_count, argv, argc);
+    return 1;
+}
+
 static int setConfigReplicaOfOption(standardConfig *config, sds* argv, int argc, const char **err) {
     UNUSED(config);
 
@@ -4068,6 +4111,12 @@ static int setConfigReplicaOfOption(standardConfig *config, sds* argv, int argc,
 static sds getConfigBindOption(standardConfig *config) {
     UNUSED(config);
     return sdsjoin(server.bindaddr,server.bindaddr_count," ");
+}
+
+static sds getConfigLandlockPathsOption(standardConfig *config) {
+    if (!strcasecmp(config->name, "landlock-read-paths"))
+        return sdsjoinsds(server.landlock_read_paths, server.landlock_read_paths_count, " ", 1);
+    return sdsjoinsds(server.landlock_write_paths, server.landlock_write_paths_count, " ", 1);
 }
 
 static sds getConfigReplicaOfOption(standardConfig *config) {
@@ -4262,6 +4311,7 @@ standardConfig static_configs[] = {
     createBoolConfig("appendonly", NULL, MODIFIABLE_CONFIG, server.aof_enabled, 0, NULL, updateAppendonly),
     createBoolConfig("cluster-allow-reads-when-down", NULL, MODIFIABLE_CONFIG, server.cluster_allow_reads_when_down, 0, NULL, NULL),
     createBoolConfig("cluster-allow-pubsubshard-when-down", NULL, MODIFIABLE_CONFIG, server.cluster_allow_pubsubshard_when_down, 1, NULL, NULL),
+    createBoolConfig("landlock-enabled", NULL, IMMUTABLE_CONFIG, server.landlock_enabled, 0, NULL, NULL),
     createBoolConfig("crash-log-enabled", NULL, MODIFIABLE_CONFIG, server.crashlog_enabled, 1, NULL, updateSighandlerEnabled),
     createBoolConfig("crash-memcheck-enabled", NULL, MODIFIABLE_CONFIG, server.memcheck_enabled, 1, NULL, NULL),
     createBoolConfig("use-exit-on-panic", NULL, MODIFIABLE_CONFIG | HIDDEN_CONFIG, server.use_exit_on_panic, 0, NULL, NULL),
@@ -4482,6 +4532,8 @@ standardConfig static_configs[] = {
     createSpecialConfig("oom-score-adj-values", NULL, MODIFIABLE_CONFIG | MULTI_ARG_CONFIG, setConfigOOMScoreAdjValuesOption, getConfigOOMScoreAdjValuesOption, rewriteConfigOOMScoreAdjValuesOption, updateOOMScoreAdj),
     createSpecialConfig("notify-keyspace-events", NULL, MODIFIABLE_CONFIG, setConfigNotifyKeyspaceEventsOption, getConfigNotifyKeyspaceEventsOption, rewriteConfigNotifyKeyspaceEventsOption, NULL),
     createSpecialConfig("bind", NULL, MODIFIABLE_CONFIG | MULTI_ARG_CONFIG, setConfigBindOption, getConfigBindOption, rewriteConfigBindOption, applyBind),
+    createSpecialConfig("landlock-read-paths", NULL, IMMUTABLE_CONFIG | MULTI_ARG_CONFIG, setConfigLandlockPathsOption, getConfigLandlockPathsOption, rewriteConfigLandlockPathsOption, NULL),
+    createSpecialConfig("landlock-write-paths", NULL, IMMUTABLE_CONFIG | MULTI_ARG_CONFIG, setConfigLandlockPathsOption, getConfigLandlockPathsOption, rewriteConfigLandlockPathsOption, NULL),
     createSpecialConfig("replicaof", "slaveof", IMMUTABLE_CONFIG | MULTI_ARG_CONFIG, setConfigReplicaOfOption, getConfigReplicaOfOption, rewriteConfigReplicaOfOption, NULL),
     createSpecialConfig("latency-tracking-info-percentiles", NULL, MODIFIABLE_CONFIG | MULTI_ARG_CONFIG, setConfigLatencyTrackingInfoPercentilesOutputOption, getConfigLatencyTrackingInfoPercentilesOutputOption, rewriteConfigLatencyTrackingInfoPercentilesOutputOption, NULL),
 

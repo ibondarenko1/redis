@@ -2237,6 +2237,12 @@ struct redisServer {
     int tcp_backlog;            /* TCP listen() backlog */
     char *bindaddr[CONFIG_BINDADDR_MAX]; /* Addresses we should bind to */
     int bindaddr_count;         /* Number of addresses in server.bindaddr[] */
+    int landlock_enabled;       /* Restrict the access to files with Landlock. */
+    int landlock_abi;           /* Landlock version in use, 0 if not restricted. */
+    sds *landlock_read_paths;   /* Additional paths that can be read... */
+    int landlock_read_paths_count;
+    sds *landlock_write_paths;  /* ...and that can be changed. */
+    int landlock_write_paths_count;
     char *bind_source_addr;     /* Source address to bind on for outgoing connections */
     char *unixsocket;           /* UNIX socket path */
     unsigned int unixsocketperm; /* UNIX socket permission (see mode_t) */
@@ -4124,6 +4130,9 @@ int clientsCronRunClient(client *c);
 #define RESTART_SERVER_GRACEFULLY (1<<0)     /* Do proper shutdown. */
 #define RESTART_SERVER_CONFIG_REWRITE (1<<1) /* CONFIG REWRITE before restart.*/
 int restartServer(int flags, mstime_t delay);
+
+/* landlock.c -- Restrict the access to files */
+void landlockInit(void);
 int getKeySlot(sds key);
 int calculateKeySlot(sds key);
 

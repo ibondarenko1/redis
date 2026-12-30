@@ -2650,6 +2650,11 @@ int restartServer(int flags, mstime_t delay) {
                              "permissions to execute %s", server.executable);
         return C_ERR;
     }
+    if (server.landlock_abi) {
+        serverLog(LL_WARNING,"Can't restart: with landlock-enabled this process "
+                             "can't execute programs");
+        return C_ERR;
+    }
 
     /* Config rewriting. */
     if (flags & RESTART_SERVER_CONFIG_REWRITE &&
@@ -8779,6 +8784,8 @@ int main(int argc, char **argv) {
         clusterCommonInit();
         clusterInit();
     }
+    /* Before modules are loaded and the first threads are created. */
+    if (!server.sentinel_mode) landlockInit();
     if (!server.sentinel_mode) {
         moduleInitModulesSystemLast();
         moduleLoadInternalModules();

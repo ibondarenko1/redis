@@ -768,6 +768,9 @@ start_server {tags {"introspection"}} {
             enable-protected-configs
             enable-debug-command
             enable-module-command
+            landlock-enabled
+            landlock-read-paths
+            landlock-write-paths
             dbfilename
             logfile
             dir
